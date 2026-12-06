@@ -25,6 +25,13 @@ How all of this was found (firmware analysis, protocols, the driver saga):
 | Files CLI | `python -m apps.fs_cli ls / tree / get / pull` | The same from the console; `pull` saves everything to `phone-fs/` by default (git-ignored) |
 | Check | `python -m apps.diag_info` | Shows the model and firmware, and whether the screen and file system answer |
 
+<p align="center">
+  <img src="img/1.png" alt="Remote touch: the phone screen in a PC window" height="420">
+  &nbsp;
+  <img src="img/2.png" alt="Phone files: folder tree, file list and picture preview" height="420">
+</p>
+<p align="center"><i>Left: remote touch. Right: the phone file browser.</i></p>
+
 The tools are **read-only**: they never create, delete or change files on the phone.
 The touch window and the files window use the same USB interface, so only one of them can be open at a time.
 
