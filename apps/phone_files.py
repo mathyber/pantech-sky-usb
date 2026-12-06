@@ -1,10 +1,10 @@
-"""File browser for the Pantech IM-U590S internal memory, over USB (DIAG 0x59).
+"""File browser for the phone's internal memory (Qualcomm legacy FS over DIAG).
 
 Browse folders, preview pictures, download single files or whole folders.
 Read-only: nothing on the phone is changed. Uses the same USB interface as
-remote_touch.py, so only one of the two windows can be connected at a time.
+remote_touch, so only one of the two windows can be connected at a time.
 
-Setup: pip install pyusb libusb-package pillow; WinUSB on MI_03 (research doc, 2.2).
+usage: python -m apps.phone_files
 """
 import io
 import os
@@ -13,8 +13,9 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from pantech_diag import Diag
-from pantech_fs import ROOTS, FsError, PhoneFs, local_path
+from apps.common import human, local_path
+from models import connect
+from qcdiag.fs_legacy import FsError, LegacyFs
 
 try:
     from PIL import Image, ImageTk
@@ -26,20 +27,13 @@ AUTO_PREVIEW_MAX = 600 * 1024  # bytes; larger pictures need a click on "Пок�
 DOWNLOADS = os.path.join(os.path.expanduser("~"), "Downloads")
 
 
-def human(n):
-    for unit in ("Б", "КБ", "МБ"):
-        if n < 1024 or unit == "МБ":
-            return f"{n:.0f} {unit}" if unit == "Б" else f"{n:.1f} {unit}"
-        n /= 1024
-
-
 class Worker(threading.Thread):
     """Runs phone jobs one at a time; results come back through the Tk event loop."""
 
-    def __init__(self, root):
+    def __init__(self):
         super().__init__(daemon=True)
-        self.root, self.jobs, self.results = root, queue.Queue(), queue.Queue()
-        self.fs = None
+        self.jobs, self.results = queue.Queue(), queue.Queue()
+        self.fs = self.profile = self.diag = None
 
     def submit(self, fn, done=None, fail=None):
         self.jobs.put((fn, done, fail))
@@ -49,12 +43,13 @@ class Worker(threading.Thread):
             fn, done, fail = self.jobs.get()
             try:
                 if self.fs is None:
-                    self.fs = PhoneFs(Diag())
+                    self.profile, self.diag = connect()
+                    self.fs = LegacyFs(self.diag, self.profile.fs_encoding)
                 result = fn(self.fs)
             except Exception as e:  # report; reconnect next time unless the phone just said no
                 if self.fs is not None and not isinstance(e, FsError):
                     try:
-                        self.fs.d.close()
+                        self.diag.close()
                     except Exception:
                         pass
                     self.fs = None
@@ -66,12 +61,13 @@ class Worker(threading.Thread):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("IM-U590S — файлы телефона")
+        root.title("pantech-sky-usb — файлы телефона")
         root.geometry("1000x620")
         self.cache = {}           # phone path -> bytes
         self.selected = None      # (path, size) of the selected file
         self.preview_image = None
         self.busy = 0
+        self.encoding = "cp949"
 
         top = ttk.Frame(root, padding=(6, 6, 6, 0))
         top.pack(fill="x")
@@ -110,16 +106,11 @@ class App:
         self.status = tk.StringVar(value="Подключение к телефону…")
         ttk.Label(root, textvariable=self.status, anchor="w", padding=(6, 0, 6, 4)).pack(fill="x")
 
-        for r in ROOTS:
-            node = self.tree.insert("", "end", iid=r, text=r, open=False)
-            self.tree.insert(node, "end", iid=r + "\0dummy")
         self.listing = {}  # folder -> ([dirs], [(file, size)])
-
-        self.worker = Worker(root)
+        self.worker = Worker()
         self.worker.start()
         self.poll()
-        self.run(lambda fs: fs.free_space(),
-                 lambda free: self.status.set(f"Подключено. Свободно на телефоне: {human(free)}"))
+        self.run(lambda fs: (self.worker.profile, fs.free_space()), self.on_connected)
 
     # --- plumbing -------------------------------------------------------------
     def run(self, fn, done=None, what=None):
@@ -144,11 +135,20 @@ class App:
 
     def on_error(self, e):
         text = str(e)
-        if "not found" in text or "Access denied" in text or "Resource busy" in text or "Entity" in text:
-            text = ("Телефон не доступен по USB. Проверь кабель; если открыто окно управления "
-                    f"тачем (remote_touch) — закрой его: USB-интерфейс один на двоих.\n\n{e}")
+        if not isinstance(e, FsError):
+            text = ("Телефон не доступен по USB. Проверь кабель и драйвер; если открыто окно "
+                    f"управления тачем — закрой его: USB-интерфейс один на двоих.\n\n{e}")
         self.status.set(f"Ошибка: {e}")
         messagebox.showerror("Ошибка", text)
+
+    def on_connected(self, result):
+        profile, free = result
+        self.encoding = profile.fs_encoding
+        for r in profile.fs_roots:
+            if not self.tree.exists(r):
+                self.tree.insert("", "end", iid=r, text=r)
+                self.tree.insert(r, "end", iid=r + "\0dummy")
+        self.status.set(f"{profile.model}: подключено. Свободно на телефоне: {human(free)}")
 
     # --- folders --------------------------------------------------------------
     def load(self, folder, then):
@@ -186,11 +186,11 @@ class App:
         def show(result):
             if self.tree.focus() != node:
                 return
-            _dirs, files = result
+            dirs, files = result
             self.files.delete(*self.files.get_children())
             for f, size in sorted(files, key=lambda x: x[0].lower()):
                 self.files.insert("", "end", iid=f, text=f.rsplit("/", 1)[-1], values=(human(size),))
-            self.status.set(f"{node}/ — файлов: {len(files)}, папок: {len(_dirs)}")
+            self.status.set(f"{node}/ — файлов: {len(files)}, папок: {len(dirs)}")
             self.set_selected(None)
         self.load(node, show)
 
@@ -251,7 +251,8 @@ class App:
             return
         path = self.selected[0]
         name = path.rsplit("/", 1)[-1]
-        out = filedialog.asksaveasfilename(initialdir=DOWNLOADS, initialfile=local_path("", name))
+        out = filedialog.asksaveasfilename(initialdir=DOWNLOADS,
+                                           initialfile=local_path("", name, self.encoding))
         if not out:
             return
 
@@ -270,14 +271,14 @@ class App:
         if not out:
             return
         base = folder.rsplit("/", 1)[0] if "/" in folder else ""
+        enc = self.encoding
 
         def pull(fs):
             count = total = 0
             for _d, _dirs, files in fs.walk(folder):
-                for f in files:
+                for f, _size in files:
                     data = self.cache.get(f) or fs.read(f)
-                    rel = f[len(base) + 1:] if base else f
-                    dst = local_path(out, rel)
+                    dst = local_path(out, f[len(base) + 1:] if base else f, enc)
                     os.makedirs(os.path.dirname(dst), exist_ok=True)
                     with open(dst, "wb") as fh:
                         fh.write(data)

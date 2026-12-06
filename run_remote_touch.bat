@@ -1,7 +1,7 @@
 @echo off
 rem Double-click: live phone screen on the PC, mouse instead of the touchscreen.
 rem Optional argument: zoom factor, e.g. run_remote_touch.bat 3
-rem Setup and protocol: Pantech_IM-U590S_research.md, sections 2.2-2.3.
+rem Setup: README.md (cable, driver).
 setlocal
 cd /d "%~dp0"
 set "PY=.venv\Scripts\python.exe"
@@ -20,7 +20,7 @@ if errorlevel 1 (
 
 set "SCALE=%~1"
 if "%SCALE%"=="" set "SCALE=2"
-start "" "%PYW%" tools\remote_touch.py --scale %SCALE%
+start "" "%PYW%" -m apps.remote_touch --scale %SCALE%
 exit /b 0
 
 :fail

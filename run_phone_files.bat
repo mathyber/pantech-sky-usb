@@ -1,7 +1,7 @@
 @echo off
 rem Double-click: browse the phone's internal memory, preview pictures, download files.
 rem Read-only. Close the remote touch window first: both use the same USB interface.
-rem Setup and protocol: Pantech_IM-U590S_research.md, sections 2.2 and 2.6.
+rem Setup: README.md (cable, driver).
 setlocal
 cd /d "%~dp0"
 set "PY=.venv\Scripts\python.exe"
@@ -18,7 +18,7 @@ if errorlevel 1 (
     "%PY%" -m pip install -q pyusb libusb-package pillow || goto :fail
 )
 
-start "" "%PYW%" tools\phone_files.py
+start "" "%PYW%" -m apps.phone_files
 exit /b 0
 
 :fail
