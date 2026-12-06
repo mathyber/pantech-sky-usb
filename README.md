@@ -26,9 +26,9 @@ How all of this was found (firmware analysis, protocols, the driver saga):
 | Check | `python -m apps.diag_info` | Shows the model and firmware, and whether the screen and file system answer |
 
 <p align="center">
-  <img src="img/1.png" alt="Remote touch: the phone screen in a PC window" height="420">
+  <img src="img/1.png" alt="Remote touch: the phone screen in a PC window" height="320">
   &nbsp;
-  <img src="img/2.png" alt="Phone files: folder tree, file list and picture preview" height="420">
+  <img src="img/2.png" alt="Phone files: folder tree, file list and picture preview" height="320">
 </p>
 <p align="center"><i>Left: remote touch. Right: the phone file browser.</i></p>
 
